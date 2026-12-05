@@ -1,0 +1,839 @@
+openapi: 3.1.0
+info:
+  title: shopping-list-service
+  version: 1.0.0
+  description: Список недостающих продуктов, вклады отдельных планов и их агрегация. Запасы и рецепты не
+    являются его исходными данными.
+  contact:
+    name: Пешков Никита
+servers:
+  - url: https://fridge.example.test
+    description: Проектный адрес API Gateway; домен .test используется для примеров.
+tags:
+  - name: public
+    description: "Внешний API: доступ только через Gateway, JWT пользователя."
+  - name: internal
+    description: "Закрытый API: только сервисная сеть и токен client_credentials."
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/shopping-list:
+    get:
+      operationId: getShoppingList
+      tags:
+        - public
+      summary: Показать недостающие продукты по всем планам
+      description: Суммируются только ACTIVE-вклады владельца JWT sub по ingredientId и unit. DRAFT не видны.
+        availableQuantityHint — справочная проекция запасов с датой; она не вычитается повторно из уже
+        рассчитанной нехватки.
+      parameters:
+        - name: page
+          in: query
+          required: false
+          description: Номер страницы с единицы.
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          example: 1
+        - name: size
+          in: query
+          required: false
+          description: Размер страницы.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          example: 20
+        - name: X-Correlation-Id
+          in: header
+          required: false
+          description: Сквозной идентификатор запроса и саги; Gateway создаёт его, если он отсутствует.
+          schema:
+            type: string
+            format: uuid
+          example: 44444444-4444-4444-8444-444444444444
+      responses:
+        "200":
+          description: Агрегированный список.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingPage"
+              example:
+                items:
+                  - ingredientId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3
+                    name: Лук
+                    unit: pcs
+                    requiredQuantity: 1
+                    relatedPlanIds:
+                      - 22222222-2222-4222-8222-222222222222
+                    availableQuantityHint: 0
+                    stockObservedAt: 2026-12-05T10:00:00Z
+                pagination:
+                  page: 1
+                  size: 20
+                  totalItems: 1
+                  totalPages: 1
+        "400":
+          description: Некорректный запрос
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/invalid-request
+                title: Некорректный запрос
+                status: 400
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /api/v1/shopping-list
+                code: INVALID_REQUEST
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "401":
+          description: Требуется аутентификация
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/unauthenticated
+                title: Требуется аутентификация
+                status: 401
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /api/v1/shopping-list
+                code: UNAUTHENTICATED
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "403":
+          description: Недостаточно прав
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/forbidden
+                title: Недостаточно прав
+                status: 403
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /api/v1/shopping-list
+                code: FORBIDDEN
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "429":
+          description: Превышен лимит запросов
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/rate-limited
+                title: Превышен лимит запросов
+                status: 429
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /api/v1/shopping-list
+                code: RATE_LIMITED
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "500":
+          description: Внутренняя ошибка
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/internal-error
+                title: Внутренняя ошибка
+                status: 500
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /api/v1/shopping-list
+                code: INTERNAL_ERROR
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "503":
+          description: Сервис временно недоступен
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/temporarily-unavailable
+                title: Сервис временно недоступен
+                status: 503
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /api/v1/shopping-list
+                code: TEMPORARILY_UNAVAILABLE
+                correlationId: 44444444-4444-4444-8444-444444444444
+  /internal/v1/shopping-contributions/{planId}:
+    put:
+      operationId: prepareShoppingContribution
+      tags:
+        - internal
+      summary: Подготовить невидимый вклад плана
+      description: Создаёт DRAFT по уникальному planId, включая пустой items при отсутствии нехватки. Повтор не
+        суммирует позиции заново. Для CANCELLED/tombstone возвращается 409. Активация производится событием
+        meal-plan.confirmed.v1, а не этим запросом.
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          description: UUID ресурса.
+          schema:
+            type: string
+            format: uuid
+          example: 22222222-2222-4222-8222-222222222222
+        - name: X-Correlation-Id
+          in: header
+          required: false
+          description: Сквозной идентификатор запроса и саги; Gateway создаёт его, если он отсутствует.
+          schema:
+            type: string
+            format: uuid
+          example: 44444444-4444-4444-8444-444444444444
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Ключ повтора на 7 суток в пределах пользователя/клиента, метода и пути. Повтор с тем же телом
+            возвращает сохранённый результат; иное тело — 409. Внутренние операции дополнительно уникальны по
+            planId.
+          schema:
+            type: string
+            format: uuid
+          example: 55555555-5555-4555-8555-555555555555
+      responses:
+        "200":
+          description: Ранее подготовленный вклад с тем же содержимым.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contribution"
+              example:
+                planId: 22222222-2222-4222-8222-222222222222
+                userId: 33333333-3333-4333-8333-333333333333
+                status: DRAFT
+                items:
+                  - ingredientId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3
+                    name: Лук
+                    quantity: 1
+                    unit: pcs
+        "201":
+          description: Вклад подготовлен.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contribution"
+              example:
+                planId: 22222222-2222-4222-8222-222222222222
+                userId: 33333333-3333-4333-8333-333333333333
+                status: DRAFT
+                items:
+                  - ingredientId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3
+                    name: Лук
+                    quantity: 1
+                    unit: pcs
+        "400":
+          description: Некорректный запрос
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/invalid-request
+                title: Некорректный запрос
+                status: 400
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: INVALID_REQUEST
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "401":
+          description: Требуется аутентификация
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/unauthenticated
+                title: Требуется аутентификация
+                status: 401
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: UNAUTHENTICATED
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "403":
+          description: Недостаточно прав
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/forbidden
+                title: Недостаточно прав
+                status: 403
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: FORBIDDEN
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "409":
+          description: Конфликт состояния
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/state-or-idempotency-conflict
+                title: Конфликт состояния
+                status: 409
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: STATE_OR_IDEMPOTENCY_CONFLICT
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "422":
+          description: Ошибка предметных данных
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/validation-error
+                title: Ошибка предметных данных
+                status: 422
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: VALIDATION_ERROR
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "429":
+          description: Превышен лимит запросов
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/rate-limited
+                title: Превышен лимит запросов
+                status: 429
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: RATE_LIMITED
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "500":
+          description: Внутренняя ошибка
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/internal-error
+                title: Внутренняя ошибка
+                status: 500
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: INTERNAL_ERROR
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "503":
+          description: Сервис временно недоступен
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/temporarily-unavailable
+                title: Сервис временно недоступен
+                status: 503
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: TEMPORARILY_UNAVAILABLE
+                correlationId: 44444444-4444-4444-8444-444444444444
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContributionInput"
+            example:
+              userId: 33333333-3333-4333-8333-333333333333
+              items:
+                - ingredientId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3
+                  name: Лук
+                  quantity: 1
+                  unit: pcs
+      security:
+        - serviceAuth:
+            - shopping:contribute
+      servers:
+        - url: http://shopping-list-service:8000
+          description: Только внутренняя сеть; Gateway блокирует /internal/*.
+    get:
+      operationId: getShoppingContribution
+      tags:
+        - internal
+      summary: Проверить исход подготовки вклада
+      description: Позволяет оркестратору выяснить результат после потери HTTP-ответа.
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          description: UUID ресурса.
+          schema:
+            type: string
+            format: uuid
+          example: 22222222-2222-4222-8222-222222222222
+        - name: X-Correlation-Id
+          in: header
+          required: false
+          description: Сквозной идентификатор запроса и саги; Gateway создаёт его, если он отсутствует.
+          schema:
+            type: string
+            format: uuid
+          example: 44444444-4444-4444-8444-444444444444
+      responses:
+        "200":
+          description: Вклад и его состояние.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contribution"
+              example:
+                planId: 22222222-2222-4222-8222-222222222222
+                userId: 33333333-3333-4333-8333-333333333333
+                status: DRAFT
+                items:
+                  - ingredientId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3
+                    name: Лук
+                    quantity: 1
+                    unit: pcs
+        "400":
+          description: Некорректный запрос
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/invalid-request
+                title: Некорректный запрос
+                status: 400
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: INVALID_REQUEST
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "401":
+          description: Требуется аутентификация
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/unauthenticated
+                title: Требуется аутентификация
+                status: 401
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: UNAUTHENTICATED
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "403":
+          description: Недостаточно прав
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/forbidden
+                title: Недостаточно прав
+                status: 403
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: FORBIDDEN
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "404":
+          description: Ресурс не найден
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/not-found
+                title: Ресурс не найден
+                status: 404
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: NOT_FOUND
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "429":
+          description: Превышен лимит запросов
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/rate-limited
+                title: Превышен лимит запросов
+                status: 429
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: RATE_LIMITED
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "500":
+          description: Внутренняя ошибка
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/internal-error
+                title: Внутренняя ошибка
+                status: 500
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: INTERNAL_ERROR
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "503":
+          description: Сервис временно недоступен
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/temporarily-unavailable
+                title: Сервис временно недоступен
+                status: 503
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: TEMPORARILY_UNAVAILABLE
+                correlationId: 44444444-4444-4444-8444-444444444444
+      security:
+        - serviceAuth:
+            - shopping:contribute
+      servers:
+        - url: http://shopping-list-service:8000
+          description: Только внутренняя сеть; Gateway блокирует /internal/*.
+    delete:
+      operationId: cancelShoppingContribution
+      tags:
+        - internal
+      summary: Компенсировать вклад без затрагивания других планов
+      description: Переводит DRAFT/ACTIVE в CANCELLED, удаляет только его количества из агрегации и сохраняет
+        tombstone даже при отсутствии записи. Поздние PUT и meal-plan.confirmed.v1 не восстанавливают
+        отменённый planId.
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          description: UUID ресурса.
+          schema:
+            type: string
+            format: uuid
+          example: 22222222-2222-4222-8222-222222222222
+        - name: X-Correlation-Id
+          in: header
+          required: false
+          description: Сквозной идентификатор запроса и саги; Gateway создаёт его, если он отсутствует.
+          schema:
+            type: string
+            format: uuid
+          example: 44444444-4444-4444-8444-444444444444
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Ключ повтора на 7 суток в пределах пользователя/клиента, метода и пути. Повтор с тем же телом
+            возвращает сохранённый результат; иное тело — 409. Внутренние операции дополнительно уникальны по
+            planId.
+          schema:
+            type: string
+            format: uuid
+          example: 55555555-5555-4555-8555-555555555555
+      responses:
+        "204":
+          description: Вклад отменён; повторное удаление также успешно.
+        "400":
+          description: Некорректный запрос
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/invalid-request
+                title: Некорректный запрос
+                status: 400
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: INVALID_REQUEST
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "401":
+          description: Требуется аутентификация
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/unauthenticated
+                title: Требуется аутентификация
+                status: 401
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: UNAUTHENTICATED
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "403":
+          description: Недостаточно прав
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/forbidden
+                title: Недостаточно прав
+                status: 403
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: FORBIDDEN
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "429":
+          description: Превышен лимит запросов
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/rate-limited
+                title: Превышен лимит запросов
+                status: 429
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: RATE_LIMITED
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "500":
+          description: Внутренняя ошибка
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/internal-error
+                title: Внутренняя ошибка
+                status: 500
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: INTERNAL_ERROR
+                correlationId: 44444444-4444-4444-8444-444444444444
+        "503":
+          description: Сервис временно недоступен
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://fridge.example.test/problems/temporarily-unavailable
+                title: Сервис временно недоступен
+                status: 503
+                detail: Запрос не выполнен. Используйте code и correlationId для обработки ошибки.
+                instance: /internal/v1/shopping-contributions/22222222-2222-4222-8222-222222222222
+                code: TEMPORARILY_UNAVAILABLE
+                correlationId: 44444444-4444-4444-8444-444444444444
+      security:
+        - serviceAuth:
+            - shopping:contribute
+      servers:
+        - url: http://shopping-list-service:8000
+          description: Только внутренняя сеть; Gateway блокирует /internal/*.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Keycloak, Authorization Code + PKCE, audience fridge-api. userId берётся из sub.
+    serviceAuth:
+      type: oauth2
+      description: Сервисные токены Keycloak, приватная сеть, ограниченные scopes.
+      flows:
+        clientCredentials:
+          tokenUrl: https://fridge.example.test/identity/realms/fridge/protocol/openid-connect/token
+          scopes:
+            recipe:read: Читать версии рецептов и справочник ингредиентов.
+            pantry:reserve: Создавать, подтверждать и снимать резервы продуктов.
+            shopping:contribute: Создавать и отменять вклады в список покупок.
+            meal-plan:read: Читать решение оркестратора по плану.
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+        - code
+        - correlationId
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+        correlationId:
+          type: string
+          format: uuid
+      description: Единая модель application/problem+json на основе RFC 9457, включая ответы Gateway.
+    IngredientAmount:
+      type: object
+      additionalProperties: false
+      required:
+        - ingredientId
+        - name
+        - quantity
+        - unit
+      properties:
+        ingredientId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        quantity:
+          type: number
+          exclusiveMinimum: 0
+          description: Положительное количество. Для pcs — целое, для g/ml — не более трёх знаков после запятой.
+        unit:
+          type: string
+          enum:
+            - g
+            - ml
+            - pcs
+    PageInfo:
+      type: object
+      additionalProperties: false
+      required:
+        - page
+        - size
+        - totalItems
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalItems:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    ContributionInput:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - items
+      properties:
+        userId:
+          type: string
+          format: uuid
+        items:
+          type: array
+          minItems: 0
+          items:
+            $ref: "#/components/schemas/IngredientAmount"
+    Contribution:
+      type: object
+      additionalProperties: false
+      required:
+        - planId
+        - userId
+        - status
+        - items
+      properties:
+        planId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - DRAFT
+            - ACTIVE
+            - CANCELLED
+        items:
+          type: array
+          minItems: 0
+          items:
+            $ref: "#/components/schemas/IngredientAmount"
+    ShoppingItem:
+      type: object
+      additionalProperties: false
+      required:
+        - ingredientId
+        - name
+        - unit
+        - requiredQuantity
+        - relatedPlanIds
+        - availableQuantityHint
+        - stockObservedAt
+      properties:
+        ingredientId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        unit:
+          type: string
+          enum:
+            - g
+            - ml
+            - pcs
+        requiredQuantity:
+          type: number
+          exclusiveMinimum: 0
+          description: Положительное количество. Для pcs — целое, для g/ml — не более трёх знаков после запятой.
+        relatedPlanIds:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uuid
+        availableQuantityHint:
+          type: number
+          minimum: 0
+        stockObservedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    ShoppingPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - pagination
+      properties:
+        items:
+          type: array
+          minItems: 0
+          items:
+            $ref: "#/components/schemas/ShoppingItem"
+        pagination:
+          $ref: "#/components/schemas/PageInfo"
+x-consumed-events:
+  - exchange: fridge.events
+    routingKey: pantry.stock.changed.v1
+    publisher: pantry-service
+    schemaFile: pantry-service.yaml#/components/schemas/PantryStockChangedEvent
+  - exchange: fridge.events
+    routingKey: meal-plan.confirmed.v1
+    publisher: meal-plan-service
+    schemaFile: meal-plan-service.yaml#/components/schemas/MealPlanConfirmedEvent
+  - exchange: fridge.events
+    routingKey: meal-plan.cancelled.v1
+    publisher: meal-plan-service
+    schemaFile: meal-plan-service.yaml#/components/schemas/MealPlanCancelledEvent

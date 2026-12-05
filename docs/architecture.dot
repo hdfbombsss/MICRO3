@@ -1,0 +1,47 @@
+digraph FRIDGE {
+graph [rankdir=TB, bgcolor="white", pad=0.25, nodesep=0.6, ranksep=0.85, newrank=true,
+       fontname="Arial", label="FRIDGE — контейнерная архитектура", labelloc=t, fontsize=21];
+node [shape=box, style="rounded,filled", fontname="Arial", fontsize=14,
+      color="#52657A", fillcolor="#F5F8FC", margin="0.18,0.12"];
+edge [fontname="Arial", fontsize=10, color="#34495E", arrowsize=0.7];
+client [label="Пользователь / администратор\nReact-клиент", fillcolor="#E8F1FF"];
+gateway [label="Envoy API Gateway\nHTTPS, JWT, маршрутизация",fillcolor="#DCEBFF"];
+identity [label="Keycloak\nOIDC / PKCE, client_credentials",fillcolor="#FFF1D6"];
+identitydb [shape=cylinder,label="keycloak-db\nPostgreSQL",fillcolor="#FFF7E8"];
+subgraph cluster_business {
+  label="Четыре бизнес-сервиса и собственные хранилища";labelloc=b;
+  style="rounded";color="#A8B8C8";fontsize=14;
+  recipe [label="recipe-service\nКаталог и версии рецептов",fillcolor="#E5F5EA"];
+  pantry [label="pantry-service\nЗапасы и резервы",fillcolor="#E5F5EA"];
+  meal [label="meal-plan-service\nОркестратор Saga",fillcolor="#E5F5EA"];
+  shopping [label="shopping-list-service\nВклады и покупки",fillcolor="#E5F5EA"];
+  recipedb [shape=cylinder,label="recipe-db\nPostgreSQL"];
+  pantrydb [shape=cylinder,label="pantry-db\nPostgreSQL"];
+  mealdb [shape=cylinder,label="meal-plan-db\nPostgreSQL"];
+  shoppingdb [shape=cylinder,label="shopping-db\nPostgreSQL"];
+  {rank=same;recipe;pantry;meal;shopping;}
+  {rank=same;recipedb;pantrydb;mealdb;shoppingdb;}
+  recipe -> recipedb [label="SQL / TCP 5432",color="#778797"];
+  pantry -> pantrydb [label="SQL / TCP 5432",color="#778797"];
+  meal -> mealdb [label="SQL / TCP 5432",color="#778797"];
+  shopping -> shoppingdb [label="SQL / TCP 5432",color="#778797"];
+}
+broker [shape=box3d,label="RabbitMQ\nfridge.events (topic)\nОчереди, retry, DLQ",fillcolor="#FCE8E6"];
+client -> gateway [label="HTTPS: /api/v1/*\nOIDC: /identity/*"];
+gateway -> identity [label="HTTP /identity/* → /realms/*\nJWKS: GET /realms/fridge/\nprotocol/openid-connect/certs"];
+identity -> identitydb [label="SQL / TCP 5432",color="#778797"];
+gateway -> recipe [label="REST: GET /api/v1/recipes"];
+gateway -> pantry [label="REST: GET /api/v1/pantry"];
+gateway -> meal [label="REST: POST /api/v1/meal-plans"];
+gateway -> shopping [label="REST: GET /api/v1/shopping-list"];
+meal -> recipe [label="REST: GET /internal/v1/recipes/\n{recipeId}/versions/{version}",constraint=false];
+meal -> pantry [label="REST: POST /internal/v1/\npantry-reservations",constraint=false];
+meal -> shopping [label="REST: PUT /internal/v1/\nshopping-contributions/{planId}",constraint=false];
+recipe -> broker [style=dashed,color="#A15F31",label="AMQP: recipe.published.v1"];
+pantry -> broker [style=dashed,color="#A15F31",label="AMQP: pantry.stock.changed.v1"];
+meal -> broker [style=dashed,color="#A15F31",label="AMQP: meal-plan.confirmed.v1\nmeal-plan.cancelled.v1"];
+broker -> meal [style=dashed,color="#A15F31",label="AMQP: recipe.published.v1\nqueue: meal-plan.catalog",constraint=false];
+broker -> shopping [style=dashed,color="#A15F31",label="AMQP: pantry.stock.changed.v1\nmeal-plan.confirmed.v1\nmeal-plan.cancelled.v1\nqueue: shopping.events",constraint=false];
+{rank=sink;broker;}
+mealdb -> broker [style=invis,weight=10];
+}
