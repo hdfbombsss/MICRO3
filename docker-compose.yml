@@ -1,0 +1,60 @@
+x-app: &app
+  build: .
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+    interval: 3s
+    timeout: 4s
+    retries: 20
+    start_period: 10s
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+
+services:
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: fridge
+      RABBITMQ_DEFAULT_PASS: local-fridge
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 8s
+      retries: 20
+      start_period: 15s
+
+  recipe:
+    <<: *app
+    environment:
+      ROLE: recipe
+
+  pantry:
+    <<: *app
+    environment:
+      ROLE: pantry
+
+  meal-plan:
+    <<: *app
+    environment:
+      ROLE: meal-plan
+
+  shopping-list:
+    <<: *app
+    environment:
+      ROLE: shopping-list
+
+  gateway:
+    <<: *app
+    environment:
+      ROLE: gateway
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      recipe:
+        condition: service_healthy
+      pantry:
+        condition: service_healthy
+      meal-plan:
+        condition: service_healthy
+      shopping-list:
+        condition: service_healthy

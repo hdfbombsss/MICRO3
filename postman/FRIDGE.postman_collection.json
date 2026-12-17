@@ -1,0 +1,886 @@
+{
+  "info": {
+    "name": "FRIDGE • ЛР №4",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Запускайте каждую папку отдельно. Начинайте с чистого стенда. Для второй папки нужен режим отказа."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8080"
+    },
+    {
+      "key": "planId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01. Успех и отмена",
+      "item": [
+        {
+          "name": "01 • Открыть рецепт",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/recipes/11111111-1111-4111-8111-111111111111",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Три ингредиента\", () => pm.expect(data.ingredients.length === 3).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 • Внести продукты",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/pantry-receipts",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{receiptKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\n      \"name\": \"Картофель\",\n      \"unit\": \"pcs\",\n      \"quantity\": 2\n    },\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2\",\n      \"name\": \"Морковь\",\n      \"unit\": \"pcs\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"receiptKey\",pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const data = pm.response.json();",
+                  "pm.collectionVariables.set(\"receiptId\",data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 • Повтор с тем же ключом",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/pantry-receipts",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{receiptKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\n      \"name\": \"Картофель\",\n      \"unit\": \"pcs\",\n      \"quantity\": 2\n    },\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2\",\n      \"name\": \"Морковь\",\n      \"unit\": \"pcs\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Тот же чек\", () => pm.expect(data.id === pm.collectionVariables.get(\"receiptId\")).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 • Проверить запасы",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/pantry",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Доступны 2 картофелины и 1 морковь\", () => pm.expect(data.items.length === 2 && data.items[0].availableQuantity === 2 && data.items[1].availableQuantity === 1).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 • Подобрать рецепт",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/recipe-matches",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"availableIngredients\": [\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\n      \"name\": \"Картофель\",\n      \"unit\": \"pcs\",\n      \"quantity\": 2\n    },\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2\",\n      \"name\": \"Морковь\",\n      \"unit\": \"pcs\",\n      \"quantity\": 1\n    }\n  ],\n  \"portions\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Не хватает лука\", () => pm.expect(data.items[0].missingIngredients[0].name === \"Лук\").to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 • Создать план",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/meal-plans",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipeId\": \"11111111-1111-4111-8111-111111111111\",\n  \"recipeVersion\": 1,\n  \"portions\": 2,\n  \"plannedFor\": \"{{today}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"today\",new Date().toISOString().slice(0,10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 202\", () => pm.response.to.have.status(202));",
+                  "const data = pm.response.json();",
+                  "pm.collectionVariables.set(\"planId\",data.id);",
+                  "pm.variables.set(\"tries\",0);",
+                  "const cid = pm.response.headers.get(\"X-Correlation-Id\");",
+                  "pm.test(\"Есть идентификатор запроса\", () => pm.expect(cid).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"planCid\", cid);",
+                  "console.log(\"Логи плана: cid=\" + cid);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 • Итог планирования",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/meal-plans/{{planId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "const ready = data.status === \"CONFIRMED\";",
+                  "const attempts = Number(pm.variables.get(\"tries\") || 0);",
+                  "if (!ready && attempts < 25) {",
+                  "  pm.variables.set(\"tries\", attempts + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 400);",
+                  "} else {",
+                  "  pm.variables.set(\"tries\", 0);",
+                  "}",
+                  "if (ready || attempts >= 25) pm.test(\"Конечное состояние\", () => pm.expect(ready).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 • В покупках одна луковица",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/shopping-list",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "const ready = data.items.length === 1 && data.items[0].name === \"Лук\" && data.items[0].requiredQuantity === 1;",
+                  "const attempts = Number(pm.variables.get(\"tries\") || 0);",
+                  "if (!ready && attempts < 25) {",
+                  "  pm.variables.set(\"tries\", attempts + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 400);",
+                  "} else {",
+                  "  pm.variables.set(\"tries\", 0);",
+                  "}",
+                  "if (ready || attempts >= 25) pm.test(\"Конечное состояние\", () => pm.expect(ready).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 • Отменить план",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/meal-plans/{{planId}}/cancellation",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Демонстрация отмены\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 202\", () => pm.response.to.have.status(202));",
+                  "const data = pm.response.json();",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 • Проверить отмену",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/meal-plans/{{planId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "const ready = data.status === \"CANCELLED\";",
+                  "const attempts = Number(pm.variables.get(\"tries\") || 0);",
+                  "if (!ready && attempts < 25) {",
+                  "  pm.variables.set(\"tries\", attempts + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 400);",
+                  "} else {",
+                  "  pm.variables.set(\"tries\", 0);",
+                  "}",
+                  "if (ready || attempts >= 25) pm.test(\"Конечное состояние\", () => pm.expect(ready).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 • Проверить пустой список",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/shopping-list",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Нет покупок\", () => pm.expect(data.items.length === 0).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 • Проверить возврат продуктов",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/pantry",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Доступны 2 картофелины и 1 морковь\", () => pm.expect(data.items.length === 2 && data.items[0].availableQuantity === 2 && data.items[1].availableQuantity === 1).to.be.true);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02. Сбой 503 и компенсация",
+      "item": [
+        {
+          "name": "01 • Открыть рецепт",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/recipes/11111111-1111-4111-8111-111111111111",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Три ингредиента\", () => pm.expect(data.ingredients.length === 3).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 • Внести продукты",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/pantry-receipts",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{receiptKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\n      \"name\": \"Картофель\",\n      \"unit\": \"pcs\",\n      \"quantity\": 2\n    },\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2\",\n      \"name\": \"Морковь\",\n      \"unit\": \"pcs\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"receiptKey\",pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const data = pm.response.json();",
+                  "pm.collectionVariables.set(\"receiptId\",data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 • Повтор с тем же ключом",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/pantry-receipts",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{receiptKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\n      \"name\": \"Картофель\",\n      \"unit\": \"pcs\",\n      \"quantity\": 2\n    },\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2\",\n      \"name\": \"Морковь\",\n      \"unit\": \"pcs\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Тот же чек\", () => pm.expect(data.id === pm.collectionVariables.get(\"receiptId\")).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 • Проверить запасы",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/pantry",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Доступны 2 картофелины и 1 морковь\", () => pm.expect(data.items.length === 2 && data.items[0].availableQuantity === 2 && data.items[1].availableQuantity === 1).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 • Подобрать рецепт",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/recipe-matches",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"availableIngredients\": [\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\n      \"name\": \"Картофель\",\n      \"unit\": \"pcs\",\n      \"quantity\": 2\n    },\n    {\n      \"ingredientId\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2\",\n      \"name\": \"Морковь\",\n      \"unit\": \"pcs\",\n      \"quantity\": 1\n    }\n  ],\n  \"portions\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Не хватает лука\", () => pm.expect(data.items[0].missingIngredients[0].name === \"Лук\").to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 • Создать план",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/meal-plans",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipeId\": \"11111111-1111-4111-8111-111111111111\",\n  \"recipeVersion\": 1,\n  \"portions\": 2,\n  \"plannedFor\": \"{{today}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"today\",new Date().toISOString().slice(0,10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 202\", () => pm.response.to.have.status(202));",
+                  "const data = pm.response.json();",
+                  "pm.collectionVariables.set(\"planId\",data.id);",
+                  "pm.variables.set(\"tries\",0);",
+                  "const cid = pm.response.headers.get(\"X-Correlation-Id\");",
+                  "pm.test(\"Есть идентификатор запроса\", () => pm.expect(cid).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"planCid\", cid);",
+                  "console.log(\"Логи плана: cid=\" + cid);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 • Итог планирования и ошибка сервиса",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/meal-plans/{{planId}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "const ready = data.status === \"FAILED\" && data.failure.detail.includes(\"shopping-list\");",
+                  "const attempts = Number(pm.variables.get(\"tries\") || 0);",
+                  "if (!ready && attempts < 25) {",
+                  "  pm.variables.set(\"tries\", attempts + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 400);",
+                  "} else {",
+                  "  pm.variables.set(\"tries\", 0);",
+                  "}",
+                  "if (ready || attempts >= 25) pm.test(\"Конечное состояние\", () => pm.expect(ready).to.be.true);",
+                  "if (ready) {",
+                  "  const f = data.failure;",
+                  "  pm.test(\"Внутренний HTTP \" + f.httpStatus + \" — \" + f.service, () => pm.expect(f.httpStatus === 503 && f.service === \"shopping-list\").to.be.true);",
+                  "  pm.test(\"Попыток: \" + f.attempts, () => pm.expect(f.attempts === 3).to.be.true);",
+                  "  pm.test(\"Компенсация: \" + f.compensation, () => pm.expect(f.compensation === \"COMPLETED\").to.be.true);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 • Проверить пустой список",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/shopping-list",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Нет покупок\", () => pm.expect(data.items.length === 0).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 • Проверить возврат продуктов",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/pantry",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test(\"Доступны 2 картофелины и 1 морковь\", () => pm.expect(data.items.length === 2 && data.items[0].availableQuantity === 2 && data.items[1].availableQuantity === 1).to.be.true);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03. Проверка ошибок",
+      "item": [
+        {
+          "name": "Без токена",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/pantry",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "const data = pm.response.json();",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Некорректная страница",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/recipes?size=101",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const data = pm.response.json();",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Недоступный план",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/meal-plans/11111111-1111-4111-8111-111111111111",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer demo"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "const data = pm.response.json();",
+                  ""
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

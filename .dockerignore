@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!requirements.txt
+!run.py
+!container_app.py
+!api/
+!api/*.yaml
+!services/
+!services/*.py
+!mocks/
+!mocks/*.py
+!tests/
+!tests/*.py
+!postman/
+!postman/*.py
+!postman/*.json

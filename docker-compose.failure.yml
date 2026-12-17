@@ -1,0 +1,4 @@
+services:
+  shopping-list:
+    environment:
+      FAIL_SHOPPING: "1"

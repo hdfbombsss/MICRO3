@@ -989,6 +989,22 @@ components:
               type: string
             detail:
               type: string
+            httpStatus:
+              type: [integer, "null"]
+              minimum: 400
+              maximum: 599
+              description: Код последнего ответа сервиса. При отсутствии ответа возвращается null.
+            service:
+              type: string
+              description: Сервис, вызов которого завершился ошибкой.
+            attempts:
+              type: integer
+              minimum: 1
+              description: Число попыток исходной операции без проверочного GET и компенсации.
+            compensation:
+              type: string
+              enum: [COMPLETED]
+              description: Оба компенсирующих DELETE успешно завершены.
           description: Причина FAILED; для успешных и новых планов null.
         version:
           type: integer
